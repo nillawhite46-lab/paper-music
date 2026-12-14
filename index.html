@@ -28,6 +28,8 @@ label{font-size:14px;color:var(--mu)}
 <button id="bEdit" hidden>Edit shapes</button>
 <button id="bHover" hidden>Hover: off</button>
 </div>
+<div class="row" id="setup" hidden><label>Kit <select id="kit"><option>Drums</option><option>Piano</option><option>Mixed</option></select></label><label>Ignore small <input type="range" id="minsz" min="6" max="40" value="14"></label><button id="bAdd">Add shape</button></div>
+<div class="row" id="sel" hidden><select id="snd"></select><button id="bDel">Delete</button></div>
 <div class="row" id="sens" hidden><label>Sensitivity <input type="range" id="sl" min="0.5" max="1.5" step="0.05" value="1"></label></div>
 </main>
 <script>
@@ -52,32 +54,47 @@ $('#bPhoto').onclick=()=>$('#bFile').click();
 $('#bFile').onchange=e=>{const f=e.target.files[0];if(!f)return;audioInit();const im=new Image();im.onload=async()=>{src=im;live=false;await setSize(im.naturalWidth,im.naturalHeight);mode='cam';scan()};im.src=URL.createObjectURL(f)};
 /* ---- shape detection ---- */
 function grab(){sg.drawImage(src,0,0,W,H);const d=sg.getImageData(0,0,W,H).data,o=new Uint8Array(W*H);for(let i=0;i<W*H;i++)o[i]=(d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11)|0;return o}
-function detect(gr){const S1=W+1,I=new Int32Array(S1*(H+1));
+function detect(gr){const mn=+$('#minsz').value,S1=W+1,I=new Int32Array(S1*(H+1));
 for(let y=0;y<H;y++){let r=0;for(let x=0;x<W;x++){r+=gr[y*W+x];I[(y+1)*S1+x+1]=I[y*S1+x+1]+r}}
 const m=new Uint8Array(W*H),R=7;
-for(let y=0;y<H;y++)for(let x=0;x<W;x++){const x0=Math.max(0,x-R),x1=Math.min(W,x+R+1),y0=Math.max(0,y-R),y1=Math.min(H,y+R+1);const s=I[y1*S1+x1]-I[y0*S1+x1]-I[y1*S1+x0]+I[y0*S1+x0];if(gr[y*W+x]<s/((x1-x0)*(y1-y0))-22)m[y*W+x]=1}
+for(let y=0;y<H;y++)for(let x=0;x<W;x++){const x0=Math.max(0,x-R),x1=Math.min(W,x+R+1),y0=Math.max(0,y-R),y1=Math.min(H,y+R+1);const s=I[y1*S1+x1]-I[y0*S1+x1]-I[y1*S1+x0]+I[y0*S1+x0];if(gr[y*W+x]<s/((x1-x0)*(y1-y0))-28)m[y*W+x]=1}
 const d=new Uint8Array(W*H);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++)if(m[y*W+x])for(let a=-1;a<2;a++)for(let b=-1;b<2;b++)d[(y+a)*W+x+b]=1;
 const seen=new Uint8Array(W*H),out=[];
 for(let i=0;i<W*H;i++)if(d[i]&&!seen[i]){const st=[i];seen[i]=1;let x0=W,y0=H,x1=0,y1=0,c=0;
 while(st.length){const p=st.pop(),px=p%W,py=(p/W)|0;c++;if(px<x0)x0=px;if(px>x1)x1=px;if(py<y0)y0=py;if(py>y1)y1=py;
 for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const nx=px+b,ny=py+a;if(nx<0||ny<0||nx>=W||ny>=H)continue;const q=ny*W+nx;if(d[q]&&!seen[q]){seen[q]=1;st.push(q)}}}
-const w=x1-x0+1,h=y1-y0+1;if(w>=10&&h>=10&&w<W*.7&&h<H*.7&&c>w+h)out.push({x:x0,y:y0,w,h})}
+const w=x1-x0+1,h=y1-y0+1;if(w>=mn&&h>=mn&&w<W*.7&&h<H*.7&&c>w+h)out.push({x:x0,y:y0,w,h})}
 const keep=out.filter(a=>!out.some(b=>b!==a&&b.w*b.h>a.w*a.h&&a.x>=b.x&&a.y>=b.y&&a.x+a.w<=b.x+b.w&&a.y+a.h<=b.y+b.h));
 return keep.sort((a,b)=>b.w*b.h-a.w*a.h).slice(0,14).sort((a,b)=>a.x-b.x)}
-function scan(){const zs=detect(grab());let ni=0,di=0;const dr=['Snare','Kick','Hi-hat','Tom','Crash','Clap'],nt=Object.keys(N);
-zones=zs.map(z=>({...z,s:z.h>z.w*1.3?nt[ni++%8]:dr[di++%6],t:0,on:false,f:0}));
+function scan(){const zs=detect(grab());let ni=0,di=0,i=0;const dr=KITS.Drums,nt=KITS.Piano,k=$('#kit').value;
+zones=zs.map(z=>mk(z,k==='Mixed'?(z.h>z.w*1.3?nt[ni++%8]:dr[di++%6]):KITS[k][i++%KITS[k].length]));sel=null;$('#sel').hidden=true;$('#setup').hidden=false;
 $('#bScan').hidden=!live;$('#bPlay').hidden=!zones.length;$('#bEdit').hidden=true;mode='setup';
-msg(zones.length?`Found ${zones.length} shapes. Tap a shape to change its sound, then Confirm & play.`:'No shapes found. Try darker lines on white paper with even light, then scan again.')}
+msg(zones.length?`Found ${zones.length} shapes. Tap a shape to select it, then change its sound or delete it. Use Add shape to draw a missing one.`:'No shapes found. Try darker lines on white paper with even light, then scan again.')}
 $('#bScan').onclick=scan;
-$('#bEdit').onclick=()=>{mode='setup';$('#bPlay').hidden=false;$('#bEdit').hidden=true;$('#bHover').hidden=true;$('#sens').hidden=true;$('#bScan').hidden=!live;msg('Tap a shape to change its sound.')};
-$('#bPlay').onclick=async()=>{audioInit();ac.resume();prev=grab();bg=prev.slice();mode='play';$('#bPlay').hidden=true;$('#bScan').hidden=true;$('#bEdit').hidden=false;$('#bHover').hidden=!live;$('#sens').hidden=!live;
+$('#bEdit').onclick=()=>{mode='setup';$('#setup').hidden=false;$('#bPlay').hidden=false;$('#bEdit').hidden=true;$('#bHover').hidden=true;$('#sens').hidden=true;$('#bScan').hidden=!live;msg('Tap a shape to change its sound.')};
+$('#bPlay').onclick=async()=>{audioInit();ac.resume();prev=grab();bg=prev.slice();mode='play';$('#setup').hidden=true;$('#sel').hidden=true;adding=false;$('#bPlay').hidden=true;$('#bScan').hidden=true;$('#bEdit').hidden=false;$('#bHover').hidden=!live;$('#sens').hidden=!live;
 msg(live?'Play! Tap shapes with a pencil or finger. Keep the phone still.':'Play! Tap shapes on screen.');
 if(live&&!micOn)try{const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});an=ac.createAnalyser();an.fftSize=512;ac.createMediaStreamSource(s).connect(an);micOn=true}catch(e){}};
 $('#bHover').onclick=()=>{hover=!hover;$('#bHover').textContent='Hover: '+(hover?'on':'off');bg=grab()};
 /* ---- interaction ---- */
-cv.addEventListener('pointerdown',e=>{if(!zones.length)return;audioInit();ac.resume();const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*H;
-const z=zones.find(z=>x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h);if(!z)return;
-if(mode==='setup')z.s=NAMES[(NAMES.indexOf(z.s)+1)%NAMES.length];trig(z)});
+const KITS={Drums:['Snare','Kick','Hi-hat','Tom','Crash','Clap'],Piano:Object.keys(N)},kitSounds=()=>KITS[$('#kit').value]||KITS.Drums;
+const mk=(z,s)=>({...z,s,t:0,on:false,f:0,pk:0,arm:0,lock:false});
+let sel=null,adding=false,drag=null;
+const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H]};
+function showSel(){$('#sel').hidden=!sel||mode!=='setup';if(sel)$('#snd').value=sel.s}
+$('#snd').innerHTML=NAMES.map(n=>`<option>${n}</option>`).join('');
+$('#snd').onchange=e=>{if(sel){sel.s=e.target.value;trig(sel)}};
+$('#bDel').onclick=()=>{zones=zones.filter(z=>z!==sel);sel=null;showSel();$('#bPlay').hidden=!zones.length};
+$('#bAdd').onclick=()=>{adding=!adding;cv.style.touchAction=adding?'none':'manipulation';$('#bAdd').textContent=adding?'Drag a box on the picture':'Add shape'};
+$('#kit').onchange=$('#minsz').onchange=()=>{if(src)scan()};
+cv.addEventListener('pointerdown',e=>{audioInit();ac.resume();const[x,y]=pt(e);
+if(adding){drag={x,y,x2:x,y2:y};cv.setPointerCapture(e.pointerId);return}
+const z=zones.find(z=>x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h);
+if(mode==='setup'){sel=z||null;showSel()}
+if(z)trig(z)});
+cv.addEventListener('pointermove',e=>{if(drag)[drag.x2,drag.y2]=pt(e)});
+cv.addEventListener('pointerup',()=>{if(!drag)return;const x=Math.min(drag.x,drag.x2),y=Math.min(drag.y,drag.y2),w=Math.abs(drag.x2-drag.x),h=Math.abs(drag.y2-drag.y);drag=null;adding=false;cv.style.touchAction='manipulation';$('#bAdd').textContent='Add shape';
+if(w>6&&h>6){const ks=kitSounds();sel=mk({x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)},ks[zones.length%ks.length]);zones.push(sel);showSel();$('#bPlay').hidden=false}});
 function trig(z){S[z.s]();z.flash=performance.now();z.t=z.flash;lastSnd=z.flash}
 /* ---- main loop ---- */
 function frame(){requestAnimationFrame(frame);if(!src)return;
@@ -87,11 +104,15 @@ if(mode==='play'&&live){const gr=grab(),sl=+$('#sl').value;
 if(an){const b=new Uint8Array(an.fftSize);an.getByteTimeDomainData(b);let s=0;for(const v of b)s+=((v-128)/128)**2;const rms=Math.sqrt(s/b.length);if(rms>.04&&rms>avg*3)micT=now;avg=avg*.95+rms*.05}
 const th=(hover?.3:.14)/sl;let hit=false,best=null,bf=0;const mic=micOn&&now-micT<110&&now-lastSnd>250;
 for(const z of zones){let n=0,t=0;for(let y=z.y;y<z.y+z.h;y++)for(let x=z.x;x<z.x+z.w;x++){const i=y*W+x;t++;if(Math.abs(gr[i]-(hover?bg[i]:prev[i]))>(hover?35:25))n++}
-z.f=n/t;if(z.f>th&&!z.on&&now-z.t>150){trig(z);hit=true}z.on=z.f>th;if(z.f>bf){bf=z.f;best=z}}
+z.f=n/t;if(z.f<th*.5)z.lock=false;
+if(z.f>th&&!z.lock){z.arm=z.arm||now;z.pk=Math.max(z.pk,z.f)}
+if(z.arm&&now-z.t>150){const m=micOn&&now-micT<110&&now-lastSnd>250;if(hover||m||z.f<z.pk*.6||now-z.arm>250){trig(z);hit=true;z.arm=0;z.pk=0;z.lock=true;if(m)micT=0}}
+if(z.f>bf){bf=z.f;best=z}}
 if(mic&&!hit&&best&&bf>.04){trig(best);micT=0}
 prev=gr}
 const k=cv.width/W;g.lineWidth=3;g.font='bold 16px system-ui';
-for(const z of zones){const fl=Math.max(0,1-(now-(z.flash||0))/250);g.strokeStyle=fl>0?'#ff8a4c':'#2ecc71';g.fillStyle=`rgba(255,138,76,${fl*.5})`;g.fillRect(z.x*k,z.y*k,z.w*k,z.h*k);g.strokeRect(z.x*k,z.y*k,z.w*k,z.h*k);
-g.fillStyle='#000';g.fillRect(z.x*k,z.y*k,g.measureText(z.s).width+10,22);g.fillStyle='#fff';g.fillText(z.s,z.x*k+5,z.y*k+17)}}
+for(const z of zones){const fl=Math.max(0,1-(now-(z.flash||0))/250);g.strokeStyle=fl>0?'#ff8a4c':z===sel?'#fff':'#2ecc71';g.fillStyle=`rgba(255,138,76,${fl*.5})`;g.fillRect(z.x*k,z.y*k,z.w*k,z.h*k);g.strokeRect(z.x*k,z.y*k,z.w*k,z.h*k);
+g.fillStyle='#000';g.fillRect(z.x*k,z.y*k,g.measureText(z.s).width+10,22);g.fillStyle='#fff';g.fillText(z.s,z.x*k+5,z.y*k+17)}
+if(drag){g.strokeStyle='#fff';g.setLineDash([6,4]);g.strokeRect(drag.x*k,drag.y*k,(drag.x2-drag.x)*k,(drag.y2-drag.y)*k);g.setLineDash([])}}
 frame();
 </script></body></html>
